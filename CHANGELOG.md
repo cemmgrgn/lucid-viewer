@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.3.1 (unreleased)
+## 1.3.1 (2026-12-25)
 
 ### Fixed
 - **ARM64**: the program did not start on a PC without the Visual C++ Redistributable, and the silent setup (winget) did
