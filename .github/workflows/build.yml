@@ -35,6 +35,13 @@ jobs:
       - name: Build
         run: msbuild src\LucidViewer.sln /t:WICLoader /t:LucidViewer /p:Configuration=Release /p:Platform=x64 /m /v:m
 
+      # the other DLLs are only loaded for their formats, the program tells if the runtime is missing
+      - name: Starts without the Visual C++ runtime
+        shell: pwsh
+        run: |
+          & .\tests\check_runtime.ps1 src\LucidViewer\bin\x64\Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Unit tests
         shell: pwsh
         run: |
@@ -87,13 +94,14 @@ jobs:
             LucidViewer-*-symbols-x64.zip
             installer/Output/*.exe
 
-  # Native build for Windows on ARM. The image libraries are built by vcpkg for arm64-windows (cached),
-  # the program is cross compiled on the x64 runner.
+  # Native build for Windows on ARM. The image libraries are built by vcpkg (cached) as DLLs that need no
+  # Visual C++ runtime (packaging/vcpkg-triplets), the program is cross compiled on the x64 runner.
   build-arm64:
     runs-on: windows-2025
     env:
       VCPKG_COMMIT: 29718cfec805208b4e2d80ed91e681143b488dd7
       VCPKG_PACKAGES: libjpeg-turbo libpng[apng] zlib libwebp libjxl libheif libavif[dav1d] lcms libraw
+      VCPKG_TRIPLET: arm64-windows-static-crt
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg-cache,readwrite
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -115,8 +123,8 @@ jobs:
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vcpkg-cache
-          key: vcpkg-arm64-${{ env.VCPKG_COMMIT }}-${{ github.run_id }}
-          restore-keys: vcpkg-arm64-${{ env.VCPKG_COMMIT }}-
+          key: vcpkg-${{ env.VCPKG_TRIPLET }}-${{ env.VCPKG_COMMIT }}-${{ github.run_id }}
+          restore-keys: vcpkg-${{ env.VCPKG_TRIPLET }}-${{ env.VCPKG_COMMIT }}-
 
       - name: Build the image libraries for ARM64 (vcpkg)
         shell: pwsh
@@ -125,25 +133,31 @@ jobs:
           git clone --filter=blob:none https://github.com/microsoft/vcpkg.git vcpkg
           git -C vcpkg checkout --quiet $env:VCPKG_COMMIT
           & .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
-          # packaging/vcpkg-ports: dav1d 1.5.4 with the fix for MSVC 14.52, from vcpkg commit ea49500a33. Not needed with a newer VCPKG_COMMIT.
-          & .\vcpkg\vcpkg.exe install $env:VCPKG_PACKAGES.Split(' ') --overlay-ports=packaging/vcpkg-ports --triplet arm64-windows --host-triplet x64-windows --clean-after-build
+          # packaging/vcpkg-ports: libjpeg-turbo with the runtime in jpeg62.dll, and dav1d 1.5.4 with the fix for MSVC 14.52, from vcpkg commit ea49500a33. dav1d is not needed with a newer VCPKG_COMMIT.
+          & .\vcpkg\vcpkg.exe install $env:VCPKG_PACKAGES.Split(' ') --overlay-ports=packaging/vcpkg-ports --overlay-triplets=packaging/vcpkg-triplets --triplet $env:VCPKG_TRIPLET --host-triplet x64-windows --clean-after-build
           if ($LASTEXITCODE -ne 0) { exit 1 }
           New-Item -ItemType Directory -Force deps\arm64 | Out-Null
-          Copy-Item vcpkg\installed\arm64-windows\include deps\arm64\include -Recurse
-          Copy-Item vcpkg\installed\arm64-windows\lib deps\arm64\lib -Recurse
-          Copy-Item vcpkg\installed\arm64-windows\bin deps\arm64\bin -Recurse
+          Copy-Item vcpkg\installed\$env:VCPKG_TRIPLET\include deps\arm64\include -Recurse
+          Copy-Item vcpkg\installed\$env:VCPKG_TRIPLET\lib deps\arm64\lib -Recurse
+          Copy-Item vcpkg\installed\$env:VCPKG_TRIPLET\bin deps\arm64\bin -Recurse
           Get-ChildItem deps\arm64\lib\*.lib, deps\arm64\bin\*.dll | ForEach-Object { $_.Name }
 
       - name: Save vcpkg packages
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: vcpkg-cache
-          key: vcpkg-arm64-${{ env.VCPKG_COMMIT }}-${{ github.run_id }}
+          key: vcpkg-${{ env.VCPKG_TRIPLET }}-${{ env.VCPKG_COMMIT }}-${{ github.run_id }}
 
       - uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Build
         run: msbuild src\LucidViewer.sln /t:WICLoader /t:LucidViewer /p:Configuration=Release /p:Platform=ARM64 /m /v:m
+
+      - name: Needs no Visual C++ runtime
+        shell: pwsh
+        run: |
+          & .\tests\check_runtime.ps1 src\LucidViewer\bin\ARM64\Release -All
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Version
         id: version
@@ -180,11 +194,31 @@ jobs:
             LucidViewer-*-symbols-arm64.zip
             installer/Output/*.exe
 
+  # The ARM64 setup on a real ARM64 PC without the Visual C++ runtime, silent like winget runs it
+  test-arm64:
+    needs: build-arm64
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: LucidViewer-*-arm64
+          path: artifacts
+
+      - name: Silent installation
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem artifacts -Recurse -Filter LucidViewer-*-Setup-arm64.exe | Select-Object -First 1
+          & .\tests\test_silent_install.ps1 $setup.FullName
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
   # Draft release for a version tag, from the files of both builds. The only job that may write to the repository,
   # it runs no code of the repository.
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build, build-arm64]
+    needs: [build, build-arm64, test-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write

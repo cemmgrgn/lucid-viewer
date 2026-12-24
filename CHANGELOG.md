@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 (2026-12-25)
+
+### Fixed
+- **ARM64**: the program did not start on a PC without the Visual C++ Redistributable, and the silent setup (winget) did
+  not finish there. The image libraries of the ARM64 version now contain the runtime, nothing else has to be installed.
+
 ## 1.3.0 (2026-12-13)
 
 ### New
