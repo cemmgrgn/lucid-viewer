@@ -35,14 +35,14 @@ The program and everything it needs is in `src\LucidViewer\bin\x64\Release`. Tha
 
 ### ARM64 (Windows on ARM)
 
-The prebuilt libraries are x86/x64 only. For **Release | ARM64** they come from [vcpkg](https://vcpkg.io), built for
-`arm64-windows` (the CI workflow does the same, see `.github/workflows/build.yml`):
+The prebuilt libraries are x86/x64 only. For **Release | ARM64** they come from [vcpkg](https://vcpkg.io), built with
+the triplet `packaging\vcpkg-triplets\arm64-windows-static-crt.cmake`: DLLs that need no Visual C++ runtime (the CI workflow does the same, see `.github/workflows/build.yml`):
 
 ```
-vcpkg install libjpeg-turbo libpng[apng] zlib libwebp libjxl libheif libavif[dav1d] lcms libraw --triplet arm64-windows
+vcpkg install libjpeg-turbo libpng[apng] zlib libwebp libjxl libheif libavif[dav1d] lcms libraw --overlay-ports=packaging\vcpkg-ports --overlay-triplets=packaging\vcpkg-triplets --triplet arm64-windows-static-crt
 ```
 
-Copy `installed\arm64-windows\include`, `lib` and `bin` of vcpkg to `deps\arm64`, then (with the ARM64 build tools and
+Copy `installed\arm64-windows-static-crt\include`, `lib` and `bin` of vcpkg to `deps\arm64`, then (with the ARM64 build tools and
 "C++ ATL for latest build tools (ARM64/ARM64EC)" installed in Visual Studio):
 
 ```

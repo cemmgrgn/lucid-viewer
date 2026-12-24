@@ -108,6 +108,9 @@ because Lucid Viewer is GPL-licensed, [Is dynamically linking my program with th
 
 Most users should already have VC++ Runtime installed, but if not, users will have to download it themselves for JPEG XL support.
 
+This is about the prebuilt x86/x64 DLLs. The ARM64 libraries are built with the runtime linked into each DLL
+(`packaging/vcpkg-triplets`) and do not need it.
+
 ## libpng-apng.src-patch
 
 libpng library is patched with apng support and x64 support, and included by Lucid Viewer in `src\Lucid Viewer\libpng-apng`
